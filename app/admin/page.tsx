@@ -522,9 +522,7 @@ function OrderCard({
 export default function AdminPage() {
   const orders = useStore((s) => s.orders);
   const markKitchenPrinted = useStore((s) => s.markKitchenPrinted);
-  const updateOrderStatus = useStore((s) => s.updateOrderStatus);
-  const acceptOrderWithPrep = useStore((s) => s.acceptOrderWithPrep);
-  const acceptScheduledOrder = useStore((s) => s.acceptScheduledOrder);
+  const completeKitchenOrder = useStore((s) => s.completeKitchenOrder);
   const applyOrdersSnapshot = useStore((s) => s.applyOrdersSnapshot);
   const clearOrders = useStore((s) => s.clearOrders);
   const removeOrder = useStore((s) => s.removeOrder);
@@ -751,26 +749,24 @@ export default function AdminPage() {
       setAlarmOrderId((cur) => (cur === orderId ? null : cur));
 
       if (order && isNewOrderAlertStatus(order.status)) {
-        if (order.fulfillmentTime?.mode === "scheduled") {
-          acceptScheduledOrder(orderId);
-        } else {
-          const minutes = Math.min(
-            PREP_MAX,
-            Math.max(PREP_MIN, Math.round(prepMinutes ?? PREP_DEFAULT))
-          );
-          acceptOrderWithPrep(orderId, minutes);
-        }
+        const minutes =
+          order.fulfillmentTime?.mode === "scheduled"
+            ? undefined
+            : Math.min(
+                PREP_MAX,
+                Math.max(PREP_MIN, Math.round(prepMinutes ?? PREP_DEFAULT))
+              );
+        completeKitchenOrder(
+          orderId,
+          minutes !== undefined ? { prepMinutes: minutes } : undefined
+        );
         triggerKitchenPrint(orderId);
+        return;
       }
 
-      updateOrderStatus(orderId, "delivered");
+      completeKitchenOrder(orderId);
     },
-    [
-      acceptOrderWithPrep,
-      acceptScheduledOrder,
-      triggerKitchenPrint,
-      updateOrderStatus,
-    ]
+    [completeKitchenOrder, triggerKitchenPrint]
   );
 
   // Discover SDP status; refresh so we notice when the printer starts/stops polling.

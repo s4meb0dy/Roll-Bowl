@@ -44,9 +44,14 @@ function mergeOrderRecord(local: Order, server: Order): Order {
 
   if (localTs > serverTs) return local;
 
+  const terminalStatus =
+    local.status === "delivered" || server.status === "delivered"
+      ? "delivered"
+      : server.status;
+
   const next: Order = {
     ...local,
-    status: server.status,
+    status: terminalStatus,
     ...(server.lightspeed !== undefined ? { lightspeed: server.lightspeed } : {}),
     ...(server.kitchenPrinted !== undefined
       ? { kitchenPrinted: server.kitchenPrinted }
@@ -131,6 +136,11 @@ interface AppState {
   acceptOrderWithPrep: (orderId: string, prepMinutes: number) => void;
   /** Accept a scheduled order using the customer's chosen time slot. */
   acceptScheduledOrder: (orderId: string) => void;
+  /** Accept/close in one step: archive immediately with optional prep timing. */
+  completeKitchenOrder: (
+    orderId: string,
+    options?: { prepMinutes?: number }
+  ) => void;
   markKitchenPrinted: (orderId: string) => void;
   setOrderLightspeed: (orderId: string, meta: OrderLightspeedMeta) => void;
   /** Merge an order from the server inbox (e.g. phone) into this browser — idempotent. */
@@ -341,6 +351,48 @@ export const useStore = create<AppState>()(
         void patchOrderRemote(orderId, {
           status: "preparing",
           expectedReadyAt,
+        });
+      },
+
+      completeKitchenOrder: (orderId, options) => {
+        const order = get().orders.find((o) => o.id === orderId);
+        if (!order) return;
+
+        let prepMinutes: number | undefined;
+        let expectedReadyAt: string | undefined;
+
+        if (order.fulfillmentTime?.mode === "scheduled") {
+          expectedReadyAt = order.fulfillmentTime.scheduledFor;
+        } else if (options?.prepMinutes !== undefined) {
+          prepMinutes = Math.max(0, Math.min(180, Math.round(options.prepMinutes)));
+          const baseMs = Date.parse(order.createdAt);
+          expectedReadyAt = new Date(
+            (Number.isNaN(baseMs) ? Date.now() : baseMs) + prepMinutes * 60_000
+          ).toISOString();
+        } else if (order.expectedReadyAt) {
+          expectedReadyAt = order.expectedReadyAt;
+          prepMinutes = order.prepMinutes;
+        }
+
+        const now = new Date().toISOString();
+        set((state) => ({
+          orders: state.orders.map((o) =>
+            o.id === orderId
+              ? {
+                  ...o,
+                  status: "delivered",
+                  ...(prepMinutes !== undefined ? { prepMinutes } : {}),
+                  ...(expectedReadyAt ? { expectedReadyAt } : {}),
+                  updatedAt: now,
+                }
+              : o
+          ),
+        }));
+
+        void patchOrderRemote(orderId, {
+          status: "delivered",
+          ...(prepMinutes !== undefined ? { prepMinutes } : {}),
+          ...(expectedReadyAt ? { expectedReadyAt } : {}),
         });
       },
 

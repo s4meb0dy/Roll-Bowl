@@ -174,12 +174,11 @@ export async function PATCH(
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     }
 
-    // Server Direct Print: when an order is accepted (→ preparing) queue its
-    // receipt so the venue printer pulls & prints it, regardless of which device
-    // did the accepting (e.g. a phone off-site).
+    // Server Direct Print: queue receipt when the kitchen accepts/archives an order.
     if (
       isServerDirectPrintEnabled() &&
-      checked.patch.status === "preparing" &&
+      (checked.patch.status === "preparing" ||
+        checked.patch.status === "delivered") &&
       !result.order.kitchenPrinted
     ) {
       try {
