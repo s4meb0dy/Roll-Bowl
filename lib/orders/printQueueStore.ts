@@ -106,15 +106,26 @@ async function readInflight(): Promise<Inflight | null> {
   return raw as Inflight;
 }
 
+function parseTelemetryRaw(raw: unknown): PrintTelemetry {
+  if (!raw) return { ...EMPTY_TELEMETRY };
+  if (typeof raw === "string") {
+    try {
+      return {
+        ...EMPTY_TELEMETRY,
+        ...(JSON.parse(raw) as Partial<PrintTelemetry>),
+      };
+    } catch {
+      return { ...EMPTY_TELEMETRY };
+    }
+  }
+  return { ...EMPTY_TELEMETRY, ...(raw as Partial<PrintTelemetry>) };
+}
+
 export async function readPrintTelemetry(): Promise<PrintTelemetry> {
   try {
     const redis = getInboxRedis();
     const raw = await redis.get(KEY_TELEMETRY);
-    if (!raw) return { ...EMPTY_TELEMETRY };
-    if (typeof raw === "string") {
-      return { ...EMPTY_TELEMETRY, ...(JSON.parse(raw) as Partial<PrintTelemetry>) };
-    }
-    return { ...EMPTY_TELEMETRY, ...(raw as Partial<PrintTelemetry>) };
+    return parseTelemetryRaw(raw);
   } catch {
     return { ...EMPTY_TELEMETRY };
   }
@@ -136,14 +147,20 @@ export async function recordPrinterPoll(opts: {
   connectionType: string;
   matched: boolean;
 }): Promise<void> {
-  const prev = await readPrintTelemetry();
-  await writePrintTelemetry({
-    lastPollAt: Date.now(),
-    lastPollId: opts.id.slice(0, 64),
-    lastIdMatch: opts.matched,
-    lastConnectionType: opts.connectionType.slice(0, 40),
-    pollCount: (prev.pollCount ?? 0) + 1,
-  });
+  try {
+    const redis = getInboxRedis();
+    const prev = await readPrintTelemetry();
+    await redis.set(KEY_TELEMETRY, {
+      ...prev,
+      lastPollAt: Date.now(),
+      lastPollId: opts.id.slice(0, 64),
+      lastIdMatch: opts.matched,
+      lastConnectionType: opts.connectionType.slice(0, 40),
+      pollCount: (prev.pollCount ?? 0) + 1,
+    });
+  } catch (e) {
+    console.error("[print] telemetry write failed", e);
+  }
 }
 
 export async function recordJobServed(orderId: string): Promise<void> {

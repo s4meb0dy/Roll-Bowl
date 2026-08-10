@@ -19,6 +19,8 @@ const KEY_BY_ID = (id: string) => `order:byId:${id}`;
 const KEY_RECENT = "order:recent";
 const KEY_VERSION = "order:version";
 const KEY_LEGACY_LIST = "order:inbox";
+/** Set after legacy list is drained (or confirmed absent) — skips LRANGE on every read. */
+const KEY_LEGACY_DRAINED = "order:legacy_drained";
 /**
  * Tombstone for an order the kitchen removed. Customers' confirmation pages
  * re-POST their order for a while to survive dropped requests, and without a
@@ -91,6 +93,13 @@ export async function getVersion(): Promise<number> {
  */
 async function drainLegacyList(): Promise<void> {
   const redis = getInboxRedis();
+  try {
+    const drained = await redis.get(KEY_LEGACY_DRAINED);
+    if (drained) return;
+  } catch {
+    /* proceed with drain attempt */
+  }
+
   let raw: string[];
   try {
     raw = (await redis.lrange(KEY_LEGACY_LIST, 0, -1)) as string[];
@@ -98,13 +107,21 @@ async function drainLegacyList(): Promise<void> {
     if (isWrongTypeError(e)) {
       try {
         await redis.del(KEY_LEGACY_LIST);
+        await redis.set(KEY_LEGACY_DRAINED, 1);
       } catch {
         /* ignore */
       }
     }
     return;
   }
-  if (!raw || raw.length === 0) return;
+  if (!raw || raw.length === 0) {
+    try {
+      await redis.set(KEY_LEGACY_DRAINED, 1);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
 
   for (const j of raw) {
     const order = parseOrder(j);
@@ -120,6 +137,7 @@ async function drainLegacyList(): Promise<void> {
   }
   try {
     await redis.del(KEY_LEGACY_LIST);
+    await redis.set(KEY_LEGACY_DRAINED, 1);
   } catch {
     /* leave it; next call retries the drain */
   }

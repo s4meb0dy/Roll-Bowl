@@ -7,7 +7,7 @@ import StoreHydration from "@/components/StoreHydration";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import SiteFooter from "@/components/SiteFooter";
 import { getSiteUrl } from "@/lib/siteUrl";
-import { buildRestaurantJsonLd } from "@/lib/structuredData";
+import { getRestaurantJsonLdJson } from "@/lib/structuredData";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -98,7 +98,7 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(buildRestaurantJsonLd()),
+            __html: getRestaurantJsonLdJson(),
           }}
         />
         <StoreHydration />

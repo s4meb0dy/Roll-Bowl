@@ -3,13 +3,14 @@ import { NextResponse } from "next/server";
 import { requireAdminAuth } from "@/lib/admin/requireAdminAuth";
 import { isOrderInboxConfigured } from "@/lib/orders/inboxConfig";
 import {
-  getPrintQueueDepth,
   isSdpHealthy,
   isServerDirectPrintEnabled,
-  readPrintTelemetry,
   SDP_HEALTHY_MS,
   serverDirectPrintId,
 } from "@/lib/orders/printQueueStore";
+import { readPrintConfigSnapshot } from "@/lib/orders/printConfigCached";
+
+const CONFIG_CACHE_CONTROL = "private, max-age=5, no-cache";
 
 /**
  * Kitchen board uses this to decide:
@@ -30,8 +31,9 @@ export async function GET(req: Request) {
 
   if (enabled && inboxOk) {
     try {
-      telemetry = await readPrintTelemetry();
-      queueDepth = await getPrintQueueDepth();
+      const snapshot = await readPrintConfigSnapshot();
+      telemetry = snapshot.telemetry;
+      queueDepth = snapshot.queueDepth;
       healthy = isSdpHealthy(telemetry);
     } catch (e) {
       console.error("[print/config]", e);
@@ -43,44 +45,47 @@ export async function GET(req: Request) {
       ? Math.round((Date.now() - telemetry.lastPollAt) / 1000)
       : null;
 
-  return NextResponse.json({
-    enabled,
-    /** Use server queue only when the printer is actively polling. */
-    healthy,
-    useServerPrint: enabled && healthy,
-    inboxOk,
-    queueDepth,
-    healthyWindowSec: Math.round(SDP_HEALTHY_MS / 1000),
-    configuredIdSet: Boolean(configuredId),
-    /** Hint length only — never expose the full secret in the client. */
-    configuredIdLength: configuredId?.length ?? 0,
-    lastPollSecAgo: secondsSincePoll,
-    lastPollIdReceived: telemetry?.lastPollId ?? null,
-    lastIdMatch: telemetry?.lastIdMatch ?? null,
-    lastConnectionType: telemetry?.lastConnectionType ?? null,
-    lastJobServedSecAgo:
-      telemetry?.lastJobServedAt != null
-        ? Math.round((Date.now() - telemetry.lastJobServedAt) / 1000)
-        : null,
-    pollCount: telemetry?.pollCount ?? 0,
-    lastSetResponseSecAgo:
-      telemetry?.lastSetResponseAt != null
-        ? Math.round((Date.now() - telemetry.lastSetResponseAt) / 1000)
-        : null,
-    lastSetResponseSuccess: telemetry?.lastSetResponseSuccess ?? null,
-    lastSetResponseCode: telemetry?.lastSetResponseCode ?? null,
-    hint: !enabled
-      ? "sdp_disabled"
-      : !inboxOk
-        ? "inbox_missing"
-        : !telemetry?.lastPollAt
-          ? "printer_never_polled"
-          : telemetry.lastIdMatch === false
-            ? "id_mismatch"
-            : !healthy
-              ? "printer_stale"
-              : "ok",
-  });
+  return NextResponse.json(
+    {
+      enabled,
+      /** Use server queue only when the printer is actively polling. */
+      healthy,
+      useServerPrint: enabled && healthy,
+      inboxOk,
+      queueDepth,
+      healthyWindowSec: Math.round(SDP_HEALTHY_MS / 1000),
+      configuredIdSet: Boolean(configuredId),
+      /** Hint length only — never expose the full secret in the client. */
+      configuredIdLength: configuredId?.length ?? 0,
+      lastPollSecAgo: secondsSincePoll,
+      lastPollIdReceived: telemetry?.lastPollId ?? null,
+      lastIdMatch: telemetry?.lastIdMatch ?? null,
+      lastConnectionType: telemetry?.lastConnectionType ?? null,
+      lastJobServedSecAgo:
+        telemetry?.lastJobServedAt != null
+          ? Math.round((Date.now() - telemetry.lastJobServedAt) / 1000)
+          : null,
+      pollCount: telemetry?.pollCount ?? 0,
+      lastSetResponseSecAgo:
+        telemetry?.lastSetResponseAt != null
+          ? Math.round((Date.now() - telemetry.lastSetResponseAt) / 1000)
+          : null,
+      lastSetResponseSuccess: telemetry?.lastSetResponseSuccess ?? null,
+      lastSetResponseCode: telemetry?.lastSetResponseCode ?? null,
+      hint: !enabled
+        ? "sdp_disabled"
+        : !inboxOk
+          ? "inbox_missing"
+          : !telemetry?.lastPollAt
+            ? "printer_never_polled"
+            : telemetry.lastIdMatch === false
+              ? "id_mismatch"
+              : !healthy
+                ? "printer_stale"
+                : "ok",
+    },
+    { headers: { "Cache-Control": CONFIG_CACHE_CONTROL } }
+  );
 }
 
 export const dynamic = "force-dynamic";

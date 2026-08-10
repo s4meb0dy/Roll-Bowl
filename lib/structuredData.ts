@@ -66,3 +66,17 @@ export function buildRestaurantJsonLd(): Record<string, unknown> {
     ],
   };
 }
+
+let cachedJsonLdJson: string | null = null;
+let cachedJsonLdSiteUrl: string | null = null;
+
+/** Cached JSON string for layout JSON-LD — avoids recomputing on every request. */
+export function getRestaurantJsonLdJson(): string {
+  const siteUrl = getSiteUrl();
+  if (cachedJsonLdJson && cachedJsonLdSiteUrl === siteUrl) {
+    return cachedJsonLdJson;
+  }
+  cachedJsonLdJson = JSON.stringify(buildRestaurantJsonLd());
+  cachedJsonLdSiteUrl = siteUrl;
+  return cachedJsonLdJson;
+}

@@ -46,36 +46,60 @@ export async function GET(req: Request) {
   const auth = requireAdminAuth(req);
   if (auth) return auth;
 
+  const noStore = { headers: { "Cache-Control": "private, no-store" } };
+
   if (!isOrderInboxConfigured()) {
-    return NextResponse.json({
-      orders: [] as Order[],
-      version: 0,
-      inboxEnabled: false,
-    });
+    return NextResponse.json(
+      {
+        orders: [] as Order[],
+        version: 0,
+        inboxEnabled: false,
+      },
+      noStore
+    );
   }
+
+  const sinceParam = new URL(req.url).searchParams.get("sinceVersion");
+  const sinceVersion =
+    sinceParam != null && sinceParam !== "" ? Number(sinceParam) : NaN;
+
   try {
-    const [orders, version] = await Promise.all([
-      getRecentOrders(READ_LIMIT),
-      getVersion(),
-    ]);
-    // `complete` tells the kitchen board it is looking at every order the
-    // server has, so it can safely drop anything missing from the snapshot.
-    return NextResponse.json({
-      orders,
-      version,
-      inboxEnabled: true,
-      complete: orders.length < READ_LIMIT,
-    });
+    const version = await getVersion();
+
+    if (Number.isFinite(sinceVersion) && sinceVersion === version) {
+      return NextResponse.json(
+        {
+          version,
+          unchanged: true,
+          inboxEnabled: true,
+        },
+        noStore
+      );
+    }
+
+    const orders = await getRecentOrders(READ_LIMIT);
+    return NextResponse.json(
+      {
+        orders,
+        version,
+        inboxEnabled: true,
+        complete: orders.length < READ_LIMIT,
+      },
+      noStore
+    );
   } catch (e) {
     if (isInboxUnreachableError(e)) {
       // Local dev / transient outage — quietly degrade so the kitchen UI
       // simply shows "no orders yet" instead of an error toast.
-      return NextResponse.json({
-        orders: [] as Order[],
-        version: 0,
-        inboxEnabled: false,
-        error: "inbox_unavailable",
-      });
+      return NextResponse.json(
+        {
+          orders: [] as Order[],
+          version: 0,
+          inboxEnabled: false,
+          error: "inbox_unavailable",
+        },
+        noStore
+      );
     }
     console.error("[orders/inbox] GET", e);
     const debug = process.env.ORDER_INBOX_DEBUG === "1";
@@ -88,7 +112,7 @@ export async function GET(req: Request) {
         error: "read_failed",
         ...(debug ? { read_error: errMsg } : {}),
       },
-      { status: 500 }
+      { status: 500, ...noStore }
     );
   }
 }

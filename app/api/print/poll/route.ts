@@ -167,7 +167,7 @@ export async function POST(req: Request) {
   try {
     let orderId = await claimNextPrintJob();
     let guard = 0;
-    while (orderId && guard++ < 25) {
+    while (orderId && guard++ < 5) {
       if (orderId === SDP_TEST_JOB_ID) {
         const jobId = `sdptest${Date.now().toString(36)}`.slice(0, 30);
         await rememberPrintJobMapping(jobId, SDP_TEST_JOB_ID);

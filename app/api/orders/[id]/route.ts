@@ -91,6 +91,8 @@ function buildPatch(body: unknown): { ok: true; patch: OrderPatch } | { ok: fals
   return { ok: true, patch };
 }
 
+const NO_STORE = { headers: { "Cache-Control": "private, no-store" } };
+
 export async function GET(
   req: Request,
   ctx: { params: Promise<{ id: string }> }
@@ -101,28 +103,28 @@ export async function GET(
   if (!isOrderInboxConfigured()) {
     return NextResponse.json(
       { error: "inbox_not_configured" },
-      { status: 503 }
+      { status: 503, ...NO_STORE }
     );
   }
   const { id } = await ctx.params;
   if (!id) {
-    return NextResponse.json({ error: "missing_id" }, { status: 400 });
+    return NextResponse.json({ error: "missing_id" }, { status: 400, ...NO_STORE });
   }
   try {
     const order = await getOrderById(id);
     if (!order) {
-      return NextResponse.json({ error: "not_found" }, { status: 404 });
+      return NextResponse.json({ error: "not_found" }, { status: 404, ...NO_STORE });
     }
-    return NextResponse.json({ order });
+    return NextResponse.json({ order }, NO_STORE);
   } catch (e) {
     if (isInboxUnreachableError(e)) {
       return NextResponse.json(
         { error: "inbox_unavailable" },
-        { status: 503 }
+        { status: 503, ...NO_STORE }
       );
     }
     console.error("[orders/:id] GET", e);
-    return NextResponse.json({ error: "read_failed" }, { status: 500 });
+    return NextResponse.json({ error: "read_failed" }, { status: 500, ...NO_STORE });
   }
 }
 

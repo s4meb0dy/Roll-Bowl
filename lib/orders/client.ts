@@ -18,6 +18,14 @@ export interface OrderInboxSnapshot {
   complete?: boolean;
 }
 
+interface OrderInboxUnchangedSnapshot {
+  version: number;
+  inboxEnabled: boolean;
+  unchanged: true;
+}
+
+type OrderInboxPollResponse = OrderInboxSnapshot | OrderInboxUnchangedSnapshot;
+
 export interface OrderPatchBody {
   status?: OrderStatus;
   lightspeed?: OrderLightspeedMeta | null;
@@ -166,7 +174,12 @@ export function subscribeToOrderStream(
   const tick = async () => {
     if (cancelled || !isPollingAllowed(options)) return;
     try {
-      let res = await fetch(`${window.location.origin}/api/orders/inbox`, {
+      const inboxUrl =
+        lastVersion >= 0
+          ? `${window.location.origin}/api/orders/inbox?sinceVersion=${lastVersion}`
+          : `${window.location.origin}/api/orders/inbox`;
+
+      let res = await fetch(inboxUrl, {
         cache: "no-store",
         credentials: "same-origin",
         headers: adminOrderHeaders(),
@@ -175,7 +188,7 @@ export function subscribeToOrderStream(
       if (res.status === 401) {
         await maybeRefreshSession(true);
         if (cancelled || !isPollingAllowed(options)) return;
-        res = await fetch(`${window.location.origin}/api/orders/inbox`, {
+        res = await fetch(inboxUrl, {
           cache: "no-store",
           credentials: "same-origin",
           headers: adminOrderHeaders(),
@@ -201,20 +214,26 @@ export function subscribeToOrderStream(
         return;
       }
 
-      const data = (await res.json()) as OrderInboxSnapshot;
+      const data = (await res.json()) as OrderInboxPollResponse;
       consecutiveErrors = 0;
       lastSuccessAt = Date.now();
 
-      if (!gotSnapshot) {
-        gotSnapshot = true;
-        lastVersion = data.version;
-        handlers.onSnapshot(data);
+      if ("unchanged" in data && data.unchanged) {
         return;
       }
 
-      if (data.version !== lastVersion) {
-        lastVersion = data.version;
-        handlers.onUpdate(data);
+      const snap = data as OrderInboxSnapshot;
+
+      if (!gotSnapshot) {
+        gotSnapshot = true;
+        lastVersion = snap.version;
+        handlers.onSnapshot(snap);
+        return;
+      }
+
+      if (snap.version !== lastVersion) {
+        lastVersion = snap.version;
+        handlers.onUpdate(snap);
       }
     } catch (e) {
       consecutiveErrors += 1;
