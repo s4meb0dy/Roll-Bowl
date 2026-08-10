@@ -773,7 +773,10 @@ export default function AdminPage() {
   useEffect(() => {
     if (!unlocked) return;
     const pin = getStoredAdminPin();
+    let pollTimer: number | null = null;
+
     const load = () => {
+      if (document.visibilityState === "hidden") return;
       void fetch("/api/print/config", {
         credentials: "same-origin",
         headers: pin ? { "x-admin-pin": pin } : undefined,
@@ -824,9 +827,36 @@ export default function AdminPage() {
           /* keep client printing as the default */
         });
     };
+
+    const clearPoll = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const schedulePoll = () => {
+      clearPoll();
+      if (document.visibilityState === "hidden") return;
+      pollTimer = window.setInterval(load, 20_000);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        clearPoll();
+        return;
+      }
+      load();
+      schedulePoll();
+    };
+
     load();
-    const id = window.setInterval(load, 20_000);
-    return () => window.clearInterval(id);
+    schedulePoll();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearPoll();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [unlocked]);
 
   useEffect(() => {
@@ -1008,7 +1038,7 @@ export default function AdminPage() {
   }, []);
 
   /**
-   * Kitchen inbox sync via polling (~11 s idle, ~5 s while orders wait).
+   * Kitchen inbox sync via polling (~15 s idle, ~10 s while orders wait).
    * Stops when the PIN gate is locked or the tab/screen is hidden.
    */
   useEffect(() => {
@@ -1062,6 +1092,7 @@ export default function AdminPage() {
     // While waiting for the operator to accept the SSL cert, don't spam retries.
     if (printerCertBlocked) return;
     const retry = () => {
+      if (document.visibilityState === "hidden") return;
       for (const id of printQueueRef.current.length ? [] : failedPrintIds) {
         queuePrint(id);
       }

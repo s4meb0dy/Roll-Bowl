@@ -1,4 +1,6 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { INVENTORY_CACHE_TAG } from "@/lib/inventory/cached";
 import { applyBulk, readInventory } from "@/lib/inventory/server";
 import {
   fetchLightspeedAvailability,
@@ -33,6 +35,7 @@ export async function POST(req: Request) {
   try {
     const updates = await fetchLightspeedAvailability();
     const state = await applyBulk(updates);
+    revalidateTag(INVENTORY_CACHE_TAG);
     return NextResponse.json({ ok: true, applied: updates.length, state });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown_error";

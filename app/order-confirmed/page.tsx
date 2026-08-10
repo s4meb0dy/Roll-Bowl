@@ -300,7 +300,7 @@ function ConfirmedContent() {
       clearTimeout(t1);
       clearTimeout(t2);
     };
-  }, [orderId, orders]);
+  }, [orderId]);
 
   /**
    * POS push from /cart is often aborted during navigation (same as inbox).
@@ -339,7 +339,7 @@ function ConfirmedContent() {
     return () => {
       timers.forEach(clearTimeout);
     };
-  }, [orderId, orders, setOrderLightspeed]);
+  }, [orderId, setOrderLightspeed]);
 
   useEffect(() => {
     const t = setInterval(

@@ -1,5 +1,10 @@
+import { revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
-import { readInventory, applyUpdate } from "@/lib/inventory/server";
+import { applyUpdate } from "@/lib/inventory/server";
+import {
+  INVENTORY_CACHE_TAG,
+  readInventoryCached,
+} from "@/lib/inventory/cached";
 import type { InventoryUpdateRequest } from "@/lib/inventory/types";
 
 export const runtime = "nodejs";
@@ -7,10 +12,13 @@ export const dynamic = "force-dynamic";
 
 import { verifyAdminPin } from "@/lib/admin/pinServer";
 
+const INVENTORY_GET_CACHE_CONTROL =
+  "public, max-age=15, s-maxage=15, stale-while-revalidate=30";
+
 export async function GET() {
-  const state = await readInventory();
+  const state = await readInventoryCached();
   return NextResponse.json(state, {
-    headers: { "Cache-Control": "no-store" },
+    headers: { "Cache-Control": INVENTORY_GET_CACHE_CONTROL },
   });
 }
 
@@ -39,7 +47,10 @@ export async function POST(req: Request) {
 
   try {
     const state = await applyUpdate(update as InventoryUpdateRequest);
-    return NextResponse.json(state);
+    revalidateTag(INVENTORY_CACHE_TAG);
+    return NextResponse.json(state, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown_error";
     return NextResponse.json({ error: message }, { status: 409 });

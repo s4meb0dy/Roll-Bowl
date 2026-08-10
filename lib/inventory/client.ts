@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type {
   InventoryCategoryId,
   InventoryState,
@@ -57,12 +57,18 @@ export function selectCategoryAvailable(
 export function useInventory() {
   const state = useInventoryStore((s) => s.state);
   const connected = useInventoryStore((s) => s.connected);
-  return {
-    state,
-    connected,
-    isItemAvailable: (id: string) => selectItemAvailable(state, id),
-    isCategoryAvailable: (catId: InventoryCategoryId) => selectCategoryAvailable(state, catId),
-  };
+  const isItemAvailable = useCallback(
+    (id: string) => selectItemAvailable(state, id),
+    [state]
+  );
+  const isCategoryAvailable = useCallback(
+    (catId: InventoryCategoryId) => selectCategoryAvailable(state, catId),
+    [state]
+  );
+  return useMemo(
+    () => ({ state, connected, isItemAvailable, isCategoryAvailable }),
+    [state, connected, isItemAvailable, isCategoryAvailable]
+  );
 }
 
 export interface InventorySyncOptions {
@@ -87,9 +93,27 @@ export function useInventorySync(opts?: InventorySyncOptions): void {
     let cancelled = false;
     let consecutiveErrors = 0;
 
+    const isPollingAllowed = () =>
+      !cancelled &&
+      (typeof document === "undefined" || document.visibilityState !== "hidden");
+
+    const clearPoll = () => {
+      if (pollTimer !== null) {
+        window.clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
+    const schedulePoll = () => {
+      clearPoll();
+      if (!isPollingAllowed()) return;
+      pollTimer = window.setInterval(() => void fetchSnapshot(), intervalMs);
+    };
+
     const fetchSnapshot = async () => {
+      if (!isPollingAllowed()) return;
       try {
-        const res = await fetch("/api/inventory", { cache: "no-store" });
+        const res = await fetch("/api/inventory");
         if (!res.ok) {
           consecutiveErrors += 1;
           if (consecutiveErrors >= 3) setConnected(false);
@@ -98,6 +122,8 @@ export function useInventorySync(opts?: InventorySyncOptions): void {
         const s = (await res.json()) as InventoryState;
         if (cancelled) return;
         consecutiveErrors = 0;
+        const current = useInventoryStore.getState().state;
+        if (current.updatedAt === s.updatedAt) return;
         setState(s);
         setConnected(true);
       } catch {
@@ -106,12 +132,23 @@ export function useInventorySync(opts?: InventorySyncOptions): void {
       }
     };
 
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        clearPoll();
+        return;
+      }
+      void fetchSnapshot();
+      schedulePoll();
+    };
+
     void fetchSnapshot();
-    pollTimer = window.setInterval(fetchSnapshot, intervalMs);
+    schedulePoll();
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
-      if (pollTimer !== null) window.clearInterval(pollTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      clearPoll();
       setConnected(false);
     };
   }, [setState, setConnected, intervalMs]);

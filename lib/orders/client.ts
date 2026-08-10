@@ -90,11 +90,11 @@ const SESSION_REFRESH_INTERVAL_MS = 30 * 60_000;
 /** Re-issue the cookie when the tab becomes visible after this idle gap. */
 const SESSION_REFRESH_ON_VISIBLE_MS = 10 * 60_000;
 /** Idle board — no pending/paid orders awaiting kitchen action. */
-const POLL_INTERVAL_IDLE_MS = 11_000;
+const POLL_INTERVAL_IDLE_MS = 15_000;
 /** Active waiting — new orders may arrive any second. */
-const POLL_INTERVAL_ACTIVE_MS = 5_000;
+const POLL_INTERVAL_ACTIVE_MS = 10_000;
 /** Mark disconnected if no successful poll within this window. */
-const DISCONNECT_AFTER_MS = 35_000;
+const DISCONNECT_AFTER_MS = 45_000;
 
 function isPollingAllowed(options?: OrderStreamOptions): boolean {
   if (options?.enabled === false) return false;
