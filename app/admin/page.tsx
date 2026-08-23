@@ -838,7 +838,7 @@ export default function AdminPage() {
     const schedulePoll = () => {
       clearPoll();
       if (document.visibilityState === "hidden") return;
-      pollTimer = window.setInterval(load, 20_000);
+      pollTimer = window.setInterval(load, 30_000);
     };
 
     const onVisibility = () => {

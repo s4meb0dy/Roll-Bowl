@@ -16,5 +16,5 @@ export const readPrintConfigSnapshot = unstable_cache(
     return { telemetry, queueDepth };
   },
   ["print-config-snapshot"],
-  { revalidate: 5, tags: [PRINT_CONFIG_CACHE_TAG] }
+  { revalidate: 10, tags: [PRINT_CONFIG_CACHE_TAG] }
 );

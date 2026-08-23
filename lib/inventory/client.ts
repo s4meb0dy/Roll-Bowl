@@ -16,9 +16,9 @@ const EMPTY: InventoryState = {
   updatedAt: new Date(0).toISOString(),
 };
 
-/** Menu visitors poll every 30 s; admin inventory page every 15 s. */
-const POLL_INTERVAL_MENU_MS = 30_000;
-const POLL_INTERVAL_ADMIN_MS = 15_000;
+/** Menu visitors poll every 60 s; admin inventory page every 30 s. */
+const POLL_INTERVAL_MENU_MS = 60_000;
+const POLL_INTERVAL_ADMIN_MS = 30_000;
 
 interface InventoryStore {
   state: InventoryState;
@@ -113,18 +113,30 @@ export function useInventorySync(opts?: InventorySyncOptions): void {
     const fetchSnapshot = async () => {
       if (!isPollingAllowed()) return;
       try {
-        const res = await fetch("/api/inventory");
+        const current = useInventoryStore.getState().state;
+        const since =
+          current.updatedAt && current.updatedAt !== new Date(0).toISOString()
+            ? current.updatedAt
+            : "";
+        const url = since
+          ? `/api/inventory?sinceUpdatedAt=${encodeURIComponent(since)}`
+          : "/api/inventory";
+
+        const res = await fetch(url);
         if (!res.ok) {
           consecutiveErrors += 1;
           if (consecutiveErrors >= 3) setConnected(false);
           return;
         }
-        const s = (await res.json()) as InventoryState;
+        const data = (await res.json()) as InventoryState & { unchanged?: boolean };
         if (cancelled) return;
         consecutiveErrors = 0;
-        const current = useInventoryStore.getState().state;
-        if (current.updatedAt === s.updatedAt) return;
-        setState(s);
+        if (data.unchanged) {
+          setConnected(true);
+          return;
+        }
+        if (current.updatedAt === data.updatedAt) return;
+        setState(data);
         setConnected(true);
       } catch {
         consecutiveErrors += 1;

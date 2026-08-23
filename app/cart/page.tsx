@@ -265,7 +265,7 @@ export default function CartPage() {
           if (!ac.signal.aborted) setStripeLoading(false);
         }
       })();
-    }, 400);
+    }, 800);
 
     return () => {
       window.clearTimeout(debounce);
@@ -316,7 +316,7 @@ export default function CartPage() {
           zipCode: isTakeaway ? "" : stripeCustomerInfo.zipCode || zipCode,
         }),
       });
-    }, 500);
+    }, 1500);
 
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps

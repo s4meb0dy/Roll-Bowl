@@ -13,10 +13,21 @@ export const dynamic = "force-dynamic";
 import { verifyAdminPin } from "@/lib/admin/pinServer";
 
 const INVENTORY_GET_CACHE_CONTROL =
-  "public, max-age=15, s-maxage=15, stale-while-revalidate=30";
+  "public, max-age=30, s-maxage=30, stale-while-revalidate=60";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const sinceUpdatedAt =
+    new URL(req.url).searchParams.get("sinceUpdatedAt")?.trim() ?? "";
+
   const state = await readInventoryCached();
+
+  if (sinceUpdatedAt && sinceUpdatedAt === state.updatedAt) {
+    return NextResponse.json(
+      { updatedAt: state.updatedAt, unchanged: true },
+      { headers: { "Cache-Control": INVENTORY_GET_CACHE_CONTROL } }
+    );
+  }
+
   return NextResponse.json(state, {
     headers: { "Cache-Control": INVENTORY_GET_CACHE_CONTROL },
   });

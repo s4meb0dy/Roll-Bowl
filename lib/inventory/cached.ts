@@ -7,5 +7,5 @@ export const INVENTORY_CACHE_TAG = "inventory";
 export const readInventoryCached = unstable_cache(
   async () => loadInventoryState(),
   ["inventory-state"],
-  { revalidate: 15, tags: [INVENTORY_CACHE_TAG] }
+  { revalidate: 30, tags: [INVENTORY_CACHE_TAG] }
 );

@@ -27,6 +27,12 @@ const SEEN_TTL_S = 3600;
 const ATTEMPTS_TTL_S = 3600;
 /** Printer is considered "live" if it polled within this window. */
 export const SDP_HEALTHY_MS = 300_000;
+/**
+ * Epson polls every ~3–5 s. Writing telemetry on every poll is ~17k Redis
+ * round-trips/day — the single largest serverless CPU sink. Flush at most this
+ * often when only the poll counter would change.
+ */
+const TELEMETRY_POLL_FLUSH_MS = 30_000;
 
 type Inflight = { orderId: string; sentAt: number };
 
@@ -141,7 +147,7 @@ async function writePrintTelemetry(patch: Partial<PrintTelemetry>): Promise<void
   }
 }
 
-/** Record every printer poll (matched or not) so the kitchen can diagnose SDP. */
+/** Record printer polls so the kitchen can diagnose SDP (throttled — see TELEMETRY_POLL_FLUSH_MS). */
 export async function recordPrinterPoll(opts: {
   id: string;
   connectionType: string;
@@ -150,9 +156,22 @@ export async function recordPrinterPoll(opts: {
   try {
     const redis = getInboxRedis();
     const prev = await readPrintTelemetry();
+    const now = Date.now();
+    const idChanged = prev.lastPollId !== opts.id.slice(0, 64);
+    const matchChanged = prev.lastIdMatch !== opts.matched;
+    const connChanged =
+      prev.lastConnectionType !== opts.connectionType.slice(0, 40);
+    const stale =
+      !prev.lastPollAt || now - prev.lastPollAt >= TELEMETRY_POLL_FLUSH_MS;
+
+    // Skip the Redis write when nothing meaningful changed and we flushed recently.
+    if (!idChanged && !matchChanged && !connChanged && !stale) {
+      return;
+    }
+
     await redis.set(KEY_TELEMETRY, {
       ...prev,
-      lastPollAt: Date.now(),
+      lastPollAt: now,
       lastPollId: opts.id.slice(0, 64),
       lastIdMatch: opts.matched,
       lastConnectionType: opts.connectionType.slice(0, 40),
