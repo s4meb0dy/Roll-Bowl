@@ -2,18 +2,24 @@ import { getStoredAdminPin } from "@/lib/admin/pinClient";
 import {
   accountingExportFilename,
   filterOrdersByDateRange,
+  filterOrdersByPaymentMethod,
   ordersToAccountingCsv,
   triggerCsvDownload,
+  type ExportPaymentFilter,
 } from "@/lib/orders/accountingExport";
 import type { Order } from "@/lib/types";
 
 export async function downloadOrdersFromServer(options?: {
   from?: string;
   to?: string;
+  payment?: ExportPaymentFilter;
 }): Promise<{ ok: true; count: number } | { ok: false; reason: string }> {
   const params = new URLSearchParams();
   if (options?.from) params.set("from", options.from);
   if (options?.to) params.set("to", options.to);
+  if (options?.payment && options.payment !== "all") {
+    params.set("payment", options.payment);
+  }
   const qs = params.toString();
   const url = `/api/admin/orders/export${qs ? `?${qs}` : ""}`;
 
@@ -33,7 +39,7 @@ export async function downloadOrdersFromServer(options?: {
   const disposition = res.headers.get("Content-Disposition") ?? "";
   const match = /filename="([^"]+)"/.exec(disposition);
   const filename =
-    match?.[1] ?? accountingExportFilename(options?.from, options?.to);
+    match?.[1] ?? accountingExportFilename(options?.from, options?.to, options?.payment);
 
   triggerCsvDownload(csv, filename);
   return { ok: true, count: rowCount };
@@ -42,13 +48,14 @@ export async function downloadOrdersFromServer(options?: {
 /** Fallback when Redis inbox is not linked — exports orders visible in this browser. */
 export function downloadOrdersFromBrowser(
   orders: Order[],
-  options?: { from?: string; to?: string }
+  options?: { from?: string; to?: string; payment?: ExportPaymentFilter }
 ): number {
-  const filtered = filterOrdersByDateRange(orders, options?.from, options?.to);
+  const byDate = filterOrdersByDateRange(orders, options?.from, options?.to);
+  const filtered = filterOrdersByPaymentMethod(byDate, options?.payment);
   const csv = ordersToAccountingCsv(filtered);
   triggerCsvDownload(
     csv,
-    accountingExportFilename(options?.from, options?.to)
+    accountingExportFilename(options?.from, options?.to, options?.payment)
   );
   return filtered.length;
 }

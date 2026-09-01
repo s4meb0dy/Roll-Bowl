@@ -547,6 +547,7 @@ export default function AdminPage() {
   const [streamConnected, setStreamConnected] = useState(false);
   const [exportFrom, setExportFrom] = useState("");
   const [exportTo, setExportTo] = useState("");
+  const [exportPayment, setExportPayment] = useState<"all" | "online" | "cash">("all");
   const [exporting, setExporting] = useState(false);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [clearOrdersOpen, setClearOrdersOpen] = useState(false);
@@ -1149,6 +1150,7 @@ export default function AdminPage() {
     const range = {
       from: exportFrom.trim() || undefined,
       to: exportTo.trim() || undefined,
+      payment: exportPayment,
     };
     try {
       if (orderInboxEnabled !== false) {
@@ -1173,7 +1175,7 @@ export default function AdminPage() {
     } finally {
       setExporting(false);
     }
-  }, [exportFrom, exportTo, orderInboxEnabled, orders]);
+  }, [exportFrom, exportTo, exportPayment, orderInboxEnabled, orders]);
 
   const handleConfirmClearOrders = useCallback(async () => {
     const pin = clearOrdersPin.trim();
@@ -1700,6 +1702,22 @@ export default function AdminPage() {
               </button>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <label className="mb-1 block text-xs font-medium text-neutral-600">
+                  Betaling
+                </label>
+                <select
+                  value={exportPayment}
+                  onChange={(e) =>
+                    setExportPayment(e.target.value as "all" | "online" | "cash")
+                  }
+                  className="input-field text-sm"
+                >
+                  <option value="all">Alle betalingen</option>
+                  <option value="online">Alleen kaart (online)</option>
+                  <option value="cash">Alleen contant</option>
+                </select>
+              </div>
               <div className="flex-1">
                 <label className="mb-1 block text-xs font-medium text-neutral-600">
                   Van (optioneel)

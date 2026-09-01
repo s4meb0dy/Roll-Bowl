@@ -1,4 +1,6 @@
-import type { Order } from "@/lib/types";
+import type { Order, PaymentMethod } from "@/lib/types";
+
+export type ExportPaymentFilter = "all" | PaymentMethod;
 
 const DELIMITER = ";";
 
@@ -161,12 +163,33 @@ export function filterOrdersByDateRange(
   );
 }
 
-export function accountingExportFilename(from?: string | null, to?: string | null): string {
+/** Keep only orders matching the selected payment method (online = card). */
+export function filterOrdersByPaymentMethod(
+  orders: Order[],
+  payment?: ExportPaymentFilter | null
+): Order[] {
+  if (!payment || payment === "all") return orders;
+  if (payment === "online") {
+    // Exclude abandoned checkouts — only confirmed card payments.
+    return orders.filter(
+      (o) => o.paymentMethod === "online" && o.status !== "pending"
+    );
+  }
+  return orders.filter((o) => o.paymentMethod === payment);
+}
+
+export function accountingExportFilename(
+  from?: string | null,
+  to?: string | null,
+  payment?: ExportPaymentFilter | null
+): string {
+  const paymentSuffix =
+    payment === "online" ? "-kaart" : payment === "cash" ? "-contant" : "";
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Brussels" });
-  if (from && to) return `rollnbowl-bestellingen-${from}_${to}.csv`;
-  if (from) return `rollnbowl-bestellingen-vanaf-${from}.csv`;
-  if (to) return `rollnbowl-bestellingen-tot-${to}.csv`;
-  return `rollnbowl-bestellingen-${today}.csv`;
+  if (from && to) return `rollnbowl-bestellingen${paymentSuffix}-${from}_${to}.csv`;
+  if (from) return `rollnbowl-bestellingen${paymentSuffix}-vanaf-${from}.csv`;
+  if (to) return `rollnbowl-bestellingen${paymentSuffix}-tot-${to}.csv`;
+  return `rollnbowl-bestellingen${paymentSuffix}-${today}.csv`;
 }
 
 export function triggerCsvDownload(csv: string, filename: string): void {
