@@ -1467,6 +1467,14 @@ export default function AdminPage() {
                   Restart.
                 </>
               )}
+              {sdpHint === "printer_quiet" && (
+                <>
+                  Buiten de openingsuren pauzeert de server het printen via
+                  Server Direct Print (bespaart serverkosten). Het hervat
+                  automatisch 2 uur voor opening; tot dan printen we lokaal via
+                  ePOS.
+                </>
+              )}
               {sdpHint === "ok" && (
                 <>
                   Printer pollt elke paar seconden
@@ -1520,7 +1528,13 @@ export default function AdminPage() {
                 </button>
               )}
               {sdpHint &&
-                !["printer_never_polled", "id_mismatch", "printer_stale", "ok"].includes(
+                ![
+                  "printer_never_polled",
+                  "id_mismatch",
+                  "printer_stale",
+                  "printer_quiet",
+                  "ok",
+                ].includes(
                   sdpHint
                 ) && (
                   <>Status: {sdpHint}. Lokale ePOS blijft beschikbaar als fallback.</>

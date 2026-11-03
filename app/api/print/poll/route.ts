@@ -14,6 +14,7 @@ import {
   serverDirectPrintId,
   SDP_TEST_JOB_ID,
 } from "@/lib/orders/printQueueStore";
+import { isPrintQuietHours } from "@/lib/orders/printQuietHours";
 import { buildKitchenReceiptLines } from "@/lib/epos/receiptContent";
 import { buildEposPrintXml, buildSdpTestPrintXml } from "@/lib/epos/eposXml";
 
@@ -95,6 +96,13 @@ export async function POST(req: Request) {
   const connectionType = pick("ConnectionType", "Connectiontype", "connectionType");
   const id = pick("ID", "Id", "id");
   const matched = idsMatch(id, configuredId);
+
+  // Outside service hours: no Redis, no telemetry — just "nothing to print".
+  // SetResponse is still handled so a job served right before the cutoff
+  // gets its result recorded.
+  if (connectionType !== "SetResponse" && isPrintQuietHours()) {
+    return empty();
+  }
 
   // Always record the poll so the kitchen can see "printer never reached us"
   // vs "ID mismatch" vs "healthy".

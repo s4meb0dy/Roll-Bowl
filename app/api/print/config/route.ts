@@ -9,6 +9,7 @@ import {
   serverDirectPrintId,
 } from "@/lib/orders/printQueueStore";
 import { readPrintConfigSnapshot } from "@/lib/orders/printConfigCached";
+import { isPrintQuietHours } from "@/lib/orders/printQuietHours";
 
 const CONFIG_CACHE_CONTROL = "private, max-age=5, no-cache";
 
@@ -81,7 +82,9 @@ export async function GET(req: Request) {
             : telemetry.lastIdMatch === false
               ? "id_mismatch"
               : !healthy
-                ? "printer_stale"
+                ? isPrintQuietHours()
+                  ? "printer_quiet"
+                  : "printer_stale"
                 : "ok",
     },
     { headers: { "Cache-Control": CONFIG_CACHE_CONTROL } }

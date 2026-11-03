@@ -34,6 +34,9 @@ export const SDP_HEALTHY_MS = 300_000;
  */
 const TELEMETRY_POLL_FLUSH_MS = 30_000;
 
+/** Last poll telemetry this instance wrote (Fluid reuses instances between polls). */
+let lastPollFlush: { key: string; at: number } | null = null;
+
 type Inflight = { orderId: string; sentAt: number };
 
 export type PrintTelemetry = {
@@ -98,9 +101,24 @@ export function idsMatch(received: string, configured: string): boolean {
   );
 }
 
+/**
+ * Returns `{1, inflightJson}` when a job is in flight, `{2, orderId}` after
+ * popping the next queued job, or nil when there is nothing to do.
+ */
+const CLAIM_PEEK_SCRIPT = `
+local inflight = redis.call('GET', KEYS[1])
+if inflight then return {1, inflight} end
+local id = redis.call('LPOP', KEYS[2])
+if id then return {2, id} end
+return nil
+`;
+
 async function readInflight(): Promise<Inflight | null> {
   const redis = getInboxRedis();
-  const raw = await redis.get(KEY_INFLIGHT);
+  return parseInflight(await redis.get(KEY_INFLIGHT));
+}
+
+function parseInflight(raw: unknown): Inflight | null {
   if (!raw) return null;
   if (typeof raw === "string") {
     try {
@@ -153,30 +171,45 @@ export async function recordPrinterPoll(opts: {
   connectionType: string;
   matched: boolean;
 }): Promise<void> {
+  const now = Date.now();
+  const id = opts.id.slice(0, 64);
+  const connectionType = opts.connectionType.slice(0, 40);
+  const flushKey = `${id}\n${opts.matched}\n${connectionType}`;
+
+  // Same values flushed recently by this instance — skip Redis entirely
+  // (previously every poll paid a GET just to decide this).
+  if (
+    lastPollFlush &&
+    lastPollFlush.key === flushKey &&
+    now - lastPollFlush.at < TELEMETRY_POLL_FLUSH_MS
+  ) {
+    return;
+  }
+
   try {
     const redis = getInboxRedis();
     const prev = await readPrintTelemetry();
-    const now = Date.now();
-    const idChanged = prev.lastPollId !== opts.id.slice(0, 64);
+    const idChanged = prev.lastPollId !== id;
     const matchChanged = prev.lastIdMatch !== opts.matched;
-    const connChanged =
-      prev.lastConnectionType !== opts.connectionType.slice(0, 40);
+    const connChanged = prev.lastConnectionType !== connectionType;
     const stale =
       !prev.lastPollAt || now - prev.lastPollAt >= TELEMETRY_POLL_FLUSH_MS;
 
     // Skip the Redis write when nothing meaningful changed and we flushed recently.
     if (!idChanged && !matchChanged && !connChanged && !stale) {
+      lastPollFlush = { key: flushKey, at: prev.lastPollAt ?? now };
       return;
     }
 
     await redis.set(KEY_TELEMETRY, {
       ...prev,
       lastPollAt: now,
-      lastPollId: opts.id.slice(0, 64),
+      lastPollId: id,
       lastIdMatch: opts.matched,
-      lastConnectionType: opts.connectionType.slice(0, 40),
+      lastConnectionType: connectionType,
       pollCount: (prev.pollCount ?? 0) + 1,
     });
+    lastPollFlush = { key: flushKey, at: now };
   } catch (e) {
     console.error("[print] telemetry write failed", e);
   }
@@ -278,7 +311,22 @@ export async function resolveOrderIdFromPrintJobId(
 export async function claimNextPrintJob(): Promise<string | null> {
   const redis = getInboxRedis();
 
-  const inflight = await readInflight();
+  // One round-trip for the idle case (nothing in flight, queue empty), which
+  // is what almost every poll sees. The script only reads / pops; the in-flight
+  // bookkeeping below is unchanged.
+  const peek = (await redis.eval(CLAIM_PEEK_SCRIPT, [KEY_INFLIGHT, KEY_QUEUE], [])) as
+    | [number, unknown]
+    | null;
+  if (!peek) return null;
+
+  if (peek[0] === 2) {
+    const orderId = peek[1] == null ? "" : String(peek[1]);
+    if (!orderId) return null;
+    await redis.set(KEY_INFLIGHT, { orderId, sentAt: Date.now() } satisfies Inflight);
+    return orderId;
+  }
+
+  const inflight = parseInflight(peek[1]);
   if (inflight) {
     if (Date.now() - inflight.sentAt < INFLIGHT_TIMEOUT_MS) {
       return null; // still waiting for the printer's result
@@ -288,7 +336,8 @@ export async function claimNextPrintJob(): Promise<string | null> {
     await redis.lpush(KEY_QUEUE, inflight.orderId);
   }
 
-  const orderId = (await redis.lpop(KEY_QUEUE)) as string | null;
+  const popped = await redis.lpop(KEY_QUEUE);
+  const orderId = popped == null ? "" : String(popped);
   if (!orderId) return null;
   await redis.set(KEY_INFLIGHT, { orderId, sentAt: Date.now() } satisfies Inflight);
   return orderId;

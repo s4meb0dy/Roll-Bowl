@@ -13,8 +13,15 @@ export function getInboxRedis(): VercelKV {
   if (!url || !token) {
     throw new Error("inbox: KV_REST_API_URL / KV_REST_API_TOKEN not set");
   }
-  return createClient({ url, token });
+  // Reuse one client per instance — the printer poll alone calls this several
+  // times every few seconds. Rebuilt if the env ever changes.
+  if (!cached || cached.url !== url || cached.token !== token) {
+    cached = { url, token, client: createClient({ url, token }) };
+  }
+  return cached.client;
 }
+
+let cached: { url: string; token: string; client: VercelKV } | null = null;
 
 function errorMessage(e: unknown): string {
   return (e && typeof e === "object" && "message" in e
