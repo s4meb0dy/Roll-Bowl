@@ -101,18 +101,6 @@ export function idsMatch(received: string, configured: string): boolean {
   );
 }
 
-/**
- * Returns `{1, inflightJson}` when a job is in flight, `{2, orderId}` after
- * popping the next queued job, or nil when there is nothing to do.
- */
-const CLAIM_PEEK_SCRIPT = `
-local inflight = redis.call('GET', KEYS[1])
-if inflight then return {1, inflight} end
-local id = redis.call('LPOP', KEYS[2])
-if id then return {2, id} end
-return nil
-`;
-
 async function readInflight(): Promise<Inflight | null> {
   const redis = getInboxRedis();
   return parseInflight(await redis.get(KEY_INFLIGHT));
@@ -311,22 +299,13 @@ export async function resolveOrderIdFromPrintJobId(
 export async function claimNextPrintJob(): Promise<string | null> {
   const redis = getInboxRedis();
 
-  // One round-trip for the idle case (nothing in flight, queue empty), which
-  // is what almost every poll sees. The script only reads / pops; the in-flight
-  // bookkeeping below is unchanged.
-  const peek = (await redis.eval(CLAIM_PEEK_SCRIPT, [KEY_INFLIGHT, KEY_QUEUE], [])) as
-    | [number, unknown]
-    | null;
-  if (!peek) return null;
+  // Idle case (nothing in flight, queue empty) is what almost every poll sees:
+  // answer it with a single command. Redis deletes empty lists, so EXISTS on
+  // both keys is 0 exactly when there is nothing to do. (Not a Lua script —
+  // Upstash bills every redis.call inside EVAL on top of the EVAL itself.)
+  if ((await redis.exists(KEY_INFLIGHT, KEY_QUEUE)) === 0) return null;
 
-  if (peek[0] === 2) {
-    const orderId = peek[1] == null ? "" : String(peek[1]);
-    if (!orderId) return null;
-    await redis.set(KEY_INFLIGHT, { orderId, sentAt: Date.now() } satisfies Inflight);
-    return orderId;
-  }
-
-  const inflight = parseInflight(peek[1]);
+  const inflight = await readInflight();
   if (inflight) {
     if (Date.now() - inflight.sentAt < INFLIGHT_TIMEOUT_MS) {
       return null; // still waiting for the printer's result
